@@ -32,18 +32,38 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Build debug APK
-        working-directory: android
-        run: gradle --no-daemon assembleDebug
-
-      - name: Check APK exists
+      - name: Find Android project
+        id: android
+        shell: bash
         run: |
-          test -f android/app/build/outputs/apk/debug/app-debug.apk
+          if [ -f "android/app/build.gradle.kts" ]; then
+            echo "dir=android" >> "$GITHUB_OUTPUT"
+          elif [ -f "chess-offline/android/app/build.gradle.kts" ]; then
+            echo "dir=chess-offline/android" >> "$GITHUB_OUTPUT"
+          else
+            echo "Android project not found!"
+            find . -maxdepth 4 -type f -name "build.gradle.kts"
+            exit 1
+          fi
+
+      - name: Build debug APK
+        run: gradle --no-daemon -p "${{ steps.android.outputs.dir }}" assembleDebug
+
+      - name: Find APK
+        id: apk
+        shell: bash
+        run: |
+          APK=$(find "${{ steps.android.outputs.dir }}" -type f -name "app-debug.apk" | head -n 1)
+          if [ -z "$APK" ]; then
+            echo "APK not found!"
+            exit 1
+          fi
+          echo "path=$APK" >> "$GITHUB_OUTPUT"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Chess-Offline-Android-ARM64
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ steps.apk.outputs.path }}
           if-no-files-found: error
           retention-days: 14
