@@ -1,14 +1,14 @@
-name: Android APK
+name: Android APK from ZIP
 
-# Собирает APK из папки app/ (Rust + Slint).
-# Запуск вручную: вкладка Actions -> Android APK -> Run workflow.
-# Готовый файл: открой запуск и найди раздел Artifacts (ChessOffline-apk).
-# Тег вроде v0.1.0 дополнительно кладёт APK в Releases.
+# Как пользоваться:
+#   1. Залей в репозиторий файл Chess-Offline.zip целиком (Add file -> Upload files). Больше ничего не нужно.
+#   2. Сборка запустится сама. Или вручную: Actions -> Android APK from ZIP -> Run workflow.
+#   3. Готовый APK: открой запуск, внизу раздел Artifacts -> ChessOffline-apk.
+# Workflow распаковывает zip в отдельную папку, поэтому остальные файлы репозитория
+# (даже перепутанные) на сборку не влияют.
 
 on:
   push:
-    branches: [main, master]
-    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
@@ -25,23 +25,37 @@ env:
 jobs:
   apk:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 
-      # Ищет папку приложения (где лежит Cargo.toml с chess-offline-app), даже если проект
-      # загружен в подпапку. Если её нет, пишет понятную ошибку.
-      - name: Найти папку приложения
+      - name: Распаковать zip
         run: |
-          CARGO_TOML="$(grep -rl --include=Cargo.toml 'name = "chess-offline-app"' . | head -n 1 || true)"
-          if [ -z "$CARGO_TOML" ]; then
-            echo "::error::В репозитории нет папки app (файла Cargo.toml с chess-offline-app). Загрузи папку app из архива на GitHub."
-            echo "Что лежит в корне репозитория:"
+          # Подойдёт любое имя со словом zip: Chess-Offline.zip, Chess-Offline.zip(2), Chess-Offline (2).zip
+          ZIP="$(find . -maxdepth 3 -type f -iname '*zip*' -not -path './.git/*' -not -path './.github/*' | sort | head -n 1)"
+          if [ -z "$ZIP" ]; then
+            echo "::error::В репозитории нет zip-файла. Залей Chess-Offline.zip через Add file -> Upload files."
             ls -la
             exit 1
           fi
-          echo "APP_DIR=$(dirname "$CARGO_TOML")" >> "$GITHUB_ENV"
-          echo "Папка приложения: $(dirname "$CARGO_TOML")"
+          echo "Нашёл архив: $ZIP"
+          mkdir -p "$RUNNER_TEMP/proj"
+          unzip -q -o "$ZIP" -d "$RUNNER_TEMP/proj"
+          CARGO_TOML="$(grep -rl --include=Cargo.toml 'name = "chess-offline-app"' "$RUNNER_TEMP/proj" | head -n 1 || true)"
+          if [ -z "$CARGO_TOML" ]; then
+            echo "::error::В архиве нет папки app. Нужен свежий Chess-Offline.zip с Android-интерфейсом."
+            find "$RUNNER_TEMP/proj" -maxdepth 3 | head -40
+            exit 1
+          fi
+          APP_DIR="$(dirname "$CARGO_TOML")"
+          if [ ! -f "$APP_DIR/../Cargo.toml" ] || [ ! -f "$APP_DIR/../src/lib.rs" ]; then
+            echo "::error::В архиве нет ядра проекта рядом с папкой app (Cargo.toml и src/lib.rs)."
+            find "$RUNNER_TEMP/proj" -maxdepth 3 | head -40
+            exit 1
+          fi
+          echo "APP_DIR=$APP_DIR" >> "$GITHUB_ENV"
+          echo "Папка приложения: $APP_DIR"
+          ls -la "$APP_DIR" "$APP_DIR/.."
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -52,12 +66,7 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: ${{ env.APP_DIR }}
-
-      # Платформа и инструменты сборки нужной версии (на раннере чаще всего уже есть).
-      - name: Android SDK
+      - name: Android SDK и NDK
         run: |
           export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
@@ -65,9 +74,10 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
             "platforms;android-${ANDROID_PLATFORM}" \
             "build-tools;${ANDROID_BUILD_TOOLS}" > /dev/null
-          NDK="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-}}"
+          # Берём NDK, который GitHub считает основным (он стабильнее самого нового).
+          NDK="${ANDROID_NDK_HOME:-${ANDROID_NDK_LATEST_HOME:-}}"
           if [ -z "$NDK" ]; then
-            echo "NDK не найден на раннере" >&2
+            echo "::error::NDK не найден на раннере"
             exit 1
           fi
           echo "ANDROID_NDK_ROOT=$NDK" >> "$GITHUB_ENV"
@@ -100,13 +110,15 @@ jobs:
 
       - name: Собрать APK
         working-directory: ${{ env.APP_DIR }}
-        run: cargo apk build --release --lib
+        run: |
+          unset ANDROID_SDK_ROOT
+          cargo apk build --release --lib
 
       - name: Найти APK
         run: |
           APK="$(find "$APP_DIR/target" -name '*.apk' | head -n 1)"
           if [ -z "$APK" ]; then
-            echo "APK не найден" >&2
+            echo "::error::APK не найден"
             find "$APP_DIR/target" -maxdepth 4 | head -50
             exit 1
           fi
