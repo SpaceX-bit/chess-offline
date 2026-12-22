@@ -125,14 +125,45 @@ jobs:
           cp "$APK" ChessOffline.apk
           ls -lh ChessOffline.apk
 
+      # Печатает в лог сведения о подписи и выравнивании APK, а затем делает вторую версию:
+      # выравнивает по страницам памяти (-p) и подписывает всеми схемами (v1, v2, v3).
+      # Если ChessOffline.apk не ставится на телефон, пробуй ChessOffline-resigned.apk.
+      - name: Проверить подпись и пересобрать
+        continue-on-error: true
+        run: |
+          BT="$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS"
+          echo "===== подпись исходного APK"
+          "$BT/apksigner" verify --verbose --print-certs ChessOffline.apk || true
+          echo "===== выравнивание исходного APK"
+          "$BT/zipalign" -c -P 4 -v 4 ChessOffline.apk | tail -8 || true
+          echo "===== манифест"
+          "$BT/aapt2" dump badging ChessOffline.apk | head -25 || true
+          echo "===== состав APK"
+          unzip -l ChessOffline.apk
+          echo "===== пересборка подписи"
+          cp ChessOffline.apk tmp.apk
+          zip -q -d tmp.apk 'META-INF/*' || true
+          "$BT/zipalign" -p -f 4 tmp.apk aligned.apk
+          "$BT/apksigner" sign \
+            --ks "$CARGO_APK_RELEASE_KEYSTORE" \
+            --ks-pass "pass:$CARGO_APK_RELEASE_KEYSTORE_PASSWORD" \
+            --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
+            --out ChessOffline-resigned.apk aligned.apk
+          "$BT/apksigner" verify --verbose ChessOffline-resigned.apk
+          ls -lh ChessOffline*.apk
+
       - uses: actions/upload-artifact@v4
         with:
           name: ChessOffline-apk
-          path: ChessOffline.apk
-          if-no-files-found: error
+          path: |
+            ChessOffline.apk
+            ChessOffline-resigned.apk
+          if-no-files-found: warn
 
       - name: Приложить APK к релизу (только для тегов)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: ChessOffline.apk
+          files: |
+            ChessOffline.apk
+            ChessOffline-resigned.apk
