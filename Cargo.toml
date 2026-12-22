@@ -1,22 +1,42 @@
 [package]
-name = "chess-offline"
+name = "chess-offline-app"
 version = "0.1.0"
 edition = "2021"
-description = "Chess Offline: шахматы с тренером, которые работают без интернета"
+description = "Chess Offline: графический интерфейс (Android и компьютер)"
 license = "GPL-3.0-or-later"
 
 [lib]
-name = "chess_offline"
-path = "src/lib.rs"
+crate-type = ["cdylib", "rlib"]
 
 [[bin]]
-name = "chess-offline"
+name = "chess-offline-gui"
 path = "src/main.rs"
 
-# Внешних зависимостей нет: всё собирается и работает полностью офлайн.
 [dependencies]
+chess-offline = { path = ".." }
+slint = { version = "1.8", features = ["backend-android-activity-06"] }
+# Только декодер JPEG: из него собирается анимация мата (кадры вшиты в программу).
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+
+[build-dependencies]
+slint-build = "1.8"
 
 [profile.release]
 opt-level = 3
 lto = true
-codegen-units = 1
+
+# Сборка APK: cargo apk build --release --lib
+[package.metadata.android]
+package = "org.chessoffline.app"
+apk_name = "ChessOffline"
+build_targets = ["aarch64-linux-android"]
+
+[package.metadata.android.sdk]
+min_sdk_version = 24
+target_sdk_version = 34
+
+[package.metadata.android.application]
+label = "Chess Offline"
+
+# Свой пустой workspace: так корневой крейт собирается и тестируется без скачивания Slint.
+[workspace]

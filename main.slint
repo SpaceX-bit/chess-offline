@@ -1,0 +1,249 @@
+import { Button, ScrollView } from "std-widgets.slint";
+
+export struct CellData {
+    col: int,
+    row: int,
+    piece: string,
+    light: bool,
+    selected: bool,
+    target: bool,
+    last: bool,
+}
+
+// Фигура по коду вроде "wK" или "bP". Рисунки лежат в assets/pieces и вшиваются при сборке.
+component PieceImage inherits Image {
+    in property <string> code;
+    visible: root.code != "";
+    image-fit: contain;
+    source: root.code == "wP" ? @image-url("../../assets/pieces/wP.svg")
+        : root.code == "wN" ? @image-url("../../assets/pieces/wN.svg")
+        : root.code == "wB" ? @image-url("../../assets/pieces/wB.svg")
+        : root.code == "wR" ? @image-url("../../assets/pieces/wR.svg")
+        : root.code == "wQ" ? @image-url("../../assets/pieces/wQ.svg")
+        : root.code == "wK" ? @image-url("../../assets/pieces/wK.svg")
+        : root.code == "bP" ? @image-url("../../assets/pieces/bP.svg")
+        : root.code == "bN" ? @image-url("../../assets/pieces/bN.svg")
+        : root.code == "bB" ? @image-url("../../assets/pieces/bB.svg")
+        : root.code == "bR" ? @image-url("../../assets/pieces/bR.svg")
+        : root.code == "bQ" ? @image-url("../../assets/pieces/bQ.svg")
+        : @image-url("../../assets/pieces/bK.svg");
+}
+
+export component MainWindow inherits Window {
+    in property <[CellData]> cells;
+    in property <string> status;
+    in property <string> coach;
+    in property <string> level-name;
+    in property <bool> busy;
+    in property <string> review-text;
+    in-out property <bool> show-review: false;
+    in property <image> mate-frame;
+    in-out property <bool> show-mate: false;
+
+    callback cell-clicked(int);
+    callback undo();
+    callback hint();
+    callback review();
+    callback rematch();
+    callback new-game();
+    callback cycle-level();
+
+    title: "Chess Offline";
+    background: #1e1c1a;
+    preferred-width: 360px;
+    preferred-height: 720px;
+
+    // Доска квадратная и занимает всю ширину; снизу остаётся место под кнопки и подсказку тренера.
+    property <length> board-size: max(100px, min(root.width - 16px, root.height - 270px));
+    property <length> sq: root.board-size / 8;
+    property <length> board-top: 76px;
+
+    Text {
+        x: 0px;
+        y: 10px;
+        width: root.width;
+        text: "Chess Offline";
+        color: #f0d9b5;
+        font-size: 22px;
+        font-weight: 700;
+        horizontal-alignment: center;
+    }
+
+    Text {
+        x: 8px;
+        y: 42px;
+        width: root.width - 16px;
+        height: 28px;
+        text: root.status;
+        color: #ffffff;
+        font-size: 16px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        wrap: word-wrap;
+    }
+
+    Rectangle {
+        x: (root.width - root.board-size) / 2;
+        y: root.board-top;
+        width: root.board-size;
+        height: root.board-size;
+
+        for c[i] in root.cells: Rectangle {
+            x: c.col * root.sq;
+            y: c.row * root.sq;
+            width: root.sq;
+            height: root.sq;
+            background: c.light ? #f0d9b5 : #b58863;
+
+            if c.last: Rectangle {
+                background: #f6f66966;
+            }
+            if c.selected: Rectangle {
+                background: #3fa7ff99;
+            }
+            PieceImage {
+                code: c.piece;
+                width: parent.width;
+                height: parent.height;
+            }
+            if c.target: Rectangle {
+                x: parent.width * 0.35;
+                y: parent.height * 0.35;
+                width: parent.width * 0.3;
+                height: parent.height * 0.3;
+                border-radius: self.width / 2;
+                background: #20202099;
+            }
+            TouchArea {
+                clicked => {
+                    root.cell-clicked(i);
+                }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        x: 8px;
+        y: root.board-top + root.board-size + 8px;
+        width: root.width - 16px;
+        height: 40px;
+        spacing: 6px;
+        Button {
+            text: "Назад";
+            clicked => {
+                root.undo();
+            }
+        }
+        Button {
+            text: "Подсказка";
+            enabled: !root.busy;
+            clicked => {
+                root.hint();
+            }
+        }
+        Button {
+            text: "Разбор";
+            enabled: !root.busy;
+            clicked => {
+                root.review();
+            }
+        }
+    }
+
+    HorizontalLayout {
+        x: 8px;
+        y: root.board-top + root.board-size + 54px;
+        width: root.width - 16px;
+        height: 40px;
+        spacing: 6px;
+        Button {
+            text: "Реванш";
+            clicked => {
+                root.rematch();
+            }
+        }
+        Button {
+            text: "Новая игра";
+            clicked => {
+                root.new-game();
+            }
+        }
+        Button {
+            text: root.level-name;
+            clicked => {
+                root.cycle-level();
+            }
+        }
+    }
+
+    Text {
+        x: 8px;
+        y: root.board-top + root.board-size + 102px;
+        width: root.width - 16px;
+        text: root.coach;
+        color: #ffd479;
+        font-size: 15px;
+        wrap: word-wrap;
+    }
+
+    // Разбор партии поверх всего экрана.
+    if root.show-review: Rectangle {
+        background: #1e1c1af2;
+        TouchArea { }
+        VerticalLayout {
+            padding: 12px;
+            spacing: 8px;
+            Text {
+                text: "Разбор партии";
+                color: #ffffff;
+                font-size: 20px;
+                horizontal-alignment: center;
+            }
+            ScrollView {
+                Text {
+                    text: root.review-text;
+                    color: #f0d9b5;
+                    font-size: 15px;
+                    wrap: word-wrap;
+                    width: root.width - 40px;
+                }
+            }
+            Button {
+                text: "Закрыть";
+                clicked => {
+                    root.show-review = false;
+                }
+            }
+        }
+    }
+
+    // Анимация при мате (кадры из видео, без звука).
+    if root.show-mate: Rectangle {
+        background: #000000e6;
+        TouchArea { }
+        VerticalLayout {
+            padding: 12px;
+            spacing: 10px;
+            alignment: center;
+            Text {
+                text: "Мат! Ты победил!";
+                color: #ffd479;
+                font-size: 26px;
+                font-weight: 700;
+                horizontal-alignment: center;
+            }
+            Image {
+                source: root.mate-frame;
+                image-fit: contain;
+                min-height: 200px;
+                max-height: root.width;
+            }
+            Button {
+                text: "Закрыть";
+                clicked => {
+                    root.show-mate = false;
+                }
+            }
+        }
+    }
+}
