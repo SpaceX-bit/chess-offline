@@ -114,6 +114,19 @@ jobs:
           unset ANDROID_SDK_ROOT
           cargo apk build --release --lib
 
+      # Проверяет, что в собранной библиотеке есть точка входа для Android.
+      # Без ANativeActivity_onCreate приложение вылетает сразу после запуска.
+      - name: Проверить точку входа
+        continue-on-error: true
+        run: |
+          SO="$(find "$APP_DIR/target" -name 'libchess_offline_app.so' | head -n 1)"
+          echo "Библиотека: $SO"
+          BIN="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          echo "===== точки входа (нужна ANativeActivity_onCreate)"
+          "$BIN/llvm-nm" -D --defined-only "$SO" | grep -E "ANativeActivity_onCreate|android_main" || echo "!!! ТОЧКИ ВХОДА НЕТ"
+          echo "===== от каких библиотек зависит"
+          "$BIN/llvm-readelf" -d "$SO" | grep NEEDED || true
+
       - name: Найти APK
         run: |
           APK="$(find "$APP_DIR/target" -name '*.apk' | head -n 1)"
