@@ -29,6 +29,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Ищет папку приложения (где лежит Cargo.toml с chess-offline-app), даже если проект
+      # загружен в подпапку. Если её нет, пишет понятную ошибку.
+      - name: Найти папку приложения
+        run: |
+          CARGO_TOML="$(grep -rl --include=Cargo.toml 'name = "chess-offline-app"' . | head -n 1 || true)"
+          if [ -z "$CARGO_TOML" ]; then
+            echo "::error::В репозитории нет папки app (файла Cargo.toml с chess-offline-app). Загрузи папку app из архива на GitHub."
+            echo "Что лежит в корне репозитория:"
+            ls -la
+            exit 1
+          fi
+          echo "APP_DIR=$(dirname "$CARGO_TOML")" >> "$GITHUB_ENV"
+          echo "Папка приложения: $(dirname "$CARGO_TOML")"
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
@@ -40,7 +54,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: app
+          workspaces: ${{ env.APP_DIR }}
 
       # Платформа и инструменты сборки нужной версии (на раннере чаще всего уже есть).
       - name: Android SDK
@@ -85,15 +99,15 @@ jobs:
           echo "CARGO_APK_RELEASE_KEYSTORE_PASSWORD=$PASS" >> "$GITHUB_ENV"
 
       - name: Собрать APK
-        working-directory: app
+        working-directory: ${{ env.APP_DIR }}
         run: cargo apk build --release --lib
 
       - name: Найти APK
         run: |
-          APK="$(find app/target -name '*.apk' | head -n 1)"
+          APK="$(find "$APP_DIR/target" -name '*.apk' | head -n 1)"
           if [ -z "$APK" ]; then
             echo "APK не найден" >&2
-            find app/target -maxdepth 4 | head -50
+            find "$APP_DIR/target" -maxdepth 4 | head -50
             exit 1
           fi
           cp "$APK" ChessOffline.apk
